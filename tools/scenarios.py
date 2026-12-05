@@ -7,7 +7,34 @@ def grid(i):  # page-0 icon centre
 
 APPS = ["settings", "notes", "sketch", "photos", "files", "calculator", "clock", "monitor", "terminal", "calendar", "reminders", "converter"]
 
+def perf(vm):
+    """Animations only, no screendumps in between (a screendump stalls the
+    guest's GPU flush while QEMU encodes the PNG). Prints the kernel's
+    per-burst frame stats for each step."""
+    import re
+    def step(name, f):
+        n0 = vm.serial().count("burst")
+        f(); vm.idle(); time.sleep(0.3)
+        bursts = re.findall(r"burst (\d+) frames (\d+) fps, worst ([\d.]+) ms \(avg draw ([\d.]+) present ([\d.]+)", vm.serial())[n0:]
+        big = max(bursts, key=lambda b: int(b[0])) if bursts else ("0",) * 5
+        print(f"  perf {name:<22} {big[0]:>4} frames  {big[1]:>3} fps  worst {big[2]:>6} ms  draw {big[3]:>5}  present {big[4]:>5}")
+    step("unlock", lambda: vm.drag(640, 780, 640, 300, dur=0.25))
+    step("page swipe", lambda: vm.drag(1100, 450, 400, 450, dur=0.3))
+    step("page back", lambda: vm.drag(300, 450, 1100, 450, dur=0.3))
+    step("control center", lambda: vm.drag(1100, 5, 1100, 500, dur=0.3))
+    step("cc close", lambda: vm.key("esc"))
+    step("notifications", lambda: vm.drag(200, 5, 200, 520, dur=0.3))
+    step("nc close", lambda: vm.key("esc"))
+    for i, name in [(1, "notes"), (3, "photos"), (5, "calculator")]:
+        step(f"open {name}", lambda i=i: vm.tap(*grid(i)))
+        step(f"close {name}", lambda: vm.drag(640, 795, 640, 450, dur=0.25))
+    step("switcher", lambda: vm.drag(640, 795, 640, 560, dur=0.25, hold_end=0.5))
+    step("switcher close", lambda: vm.key("esc"))
+    return []
+
 def run(vm, only):
+    if only == ["perf"]:
+        return perf(vm)
     shots = []
     def shot(n):
         if not only or any(n.startswith(o) for o in only):

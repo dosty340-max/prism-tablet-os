@@ -228,23 +228,23 @@ impl Shape {
             return false;
         }
         let s = self.s as i32;
-        let ci = if y < r.y0 + s { Some(y - r.y0) } else if y >= r.y1 - s { Some(r.y1 - 1 - y) } else { None };
-        let tables = CORNERS.get();
-        let tab = if s > 0 { Some(&*tables.entry(self.s).or_insert_with(|| corner_table(self.s))) } else { None };
-        for (k, x) in (x0..x1).enumerate() {
-            row[k] = if x < r.x0 || x >= r.x1 {
-                0
-            } else if let (Some(i), Some(t)) = (ci, tab) {
-                if x < r.x0 + s {
-                    t[(i * s + (x - r.x0)) as usize]
-                } else if x >= r.x1 - s {
-                    t[(i * s + (r.x1 - 1 - x)) as usize]
-                } else {
-                    255
-                }
-            } else {
-                255
-            };
+        let n = (x1 - x0) as usize;
+        let row = &mut row[..n];
+        // spans in row coordinates: [0, a) outside, [a, b) inside, [b, n) outside
+        let a = (r.x0 - x0).clamp(0, n as i32) as usize;
+        let b = (r.x1 - x0).clamp(0, n as i32) as usize;
+        row[..a].fill(0);
+        row[b..].fill(0);
+        row[a..b].fill(255);
+        let ci = if y < r.y0 + s { y - r.y0 } else if y >= r.y1 - s { r.y1 - 1 - y } else { return true };
+        let t = &*CORNERS.get().entry(self.s).or_insert_with(|| corner_table(self.s));
+        let tr = &t[(ci * s) as usize..((ci + 1) * s) as usize];
+        // left corner: x in [r.x0, r.x0 + s), right corner mirrored
+        for x in r.x0.max(x0)..(r.x0 + s).min(x1) {
+            row[(x - x0) as usize] = tr[(x - r.x0) as usize];
+        }
+        for x in (r.x1 - s).max(x0)..r.x1.min(x1) {
+            row[(x - x0) as usize] = tr[(r.x1 - 1 - x) as usize];
         }
         true
     }
@@ -308,6 +308,24 @@ impl Canvas {
         self.fill_irect(r.px(), c);
     }
     /// Copy pixels from an identically-sized full-screen buffer within the clip.
+    /// Copy the whole canvas out (used to cache a static base layer).
+    pub fn snapshot(&self, dst: &mut alloc::vec::Vec<u32>) {
+        dst.clear();
+        dst.extend_from_slice(unsafe { core::slice::from_raw_parts(self.buf, self.w * self.h) });
+    }
+
+    /// copy_from with every pixel darkened by `keep`/255 (one pass instead of copy + dim).
+    pub fn copy_from_dimmed(&mut self, src: &[u32], r: IRect, keep: u32) {
+        let r = r.intersect(&self.clip);
+        for y in r.y0..r.y1 {
+            let o = y as usize * self.w;
+            let (a, b) = (o + r.x0 as usize, o + r.x1 as usize);
+            for (d, &s) in self.line(y)[r.x0 as usize..r.x1 as usize].iter_mut().zip(&src[a..b]) {
+                *d = scale(s, keep) | 0xff00_0000;
+            }
+        }
+    }
+
     pub fn copy_from(&mut self, src: &[u32], r: IRect) {
         let r = r.intersect(&self.clip);
         for y in r.y0..r.y1 {
@@ -450,27 +468,54 @@ impl Canvas {
         let sy = ((img.h as i64) << 16) / dst.h().max(1) as i64;
         let n = r.w() as usize;
         let mut row = core::mem::take(&mut self.row);
-        for y in r.y0..r.y1 {
-            if let Some(m) = &mask {
-                m.row(y, r.x0, r.x1, &mut row[..n]);
+        let xs: alloc::vec::Vec<(u32, u32)> = (0..n)
+            .map(|k| {
+                let fx = ((r.x0 + k as i32 - dst.x0) as i64 * sx + sx / 2 - 32768).max(0);
+                (((fx >> 16) as usize).min(img.w - 2) as u32, ((fx >> 8) & 255) as u32)
+            })
+            .collect();
+        let (mut h0, mut h1) = (vec![0u32; n], vec![0u32; n]);
+        let mut h_y = usize::MAX - 1;
+        fn hrow(src: &[u32], xs: &[(u32, u32)], out: &mut [u32]) {
+            for (o, &(x0, wx)) in out.iter_mut().zip(xs) {
+                *o = mix(src[x0 as usize], src[x0 as usize + 1], wx);
             }
+        }
+        for y in r.y0..r.y1 {
+            // coverage: only rows inside a corner band need the mask table
+            let full_row = match &mask {
+                Some(m) => {
+                    let s = m.s as i32;
+                    if y >= m.r.y0 + s && y < m.r.y1 - s && m.r.x0 <= r.x0 && m.r.x1 >= r.x1 {
+                        true
+                    } else {
+                        m.row(y, r.x0, r.x1, &mut row[..n]);
+                        false
+                    }
+                }
+                None => true,
+            };
             let fy = ((y - dst.y0) as i64 * sy + sy / 2 - 32768).max(0);
             let y0 = ((fy >> 16) as usize).min(img.h - 2);
             let wy = ((fy >> 8) & 255) as u32;
-            let l0 = &img.px[y0 * img.w..(y0 + 1) * img.w];
-            let l1 = &img.px[(y0 + 1) * img.w..(y0 + 2) * img.w];
+            // horizontally interpolated source rows y0 and y0+1, reused while
+            // consecutive destination rows map to the same source rows
+            if y0 != h_y {
+                if y0 == h_y + 1 {
+                    core::mem::swap(&mut h0, &mut h1);
+                } else {
+                    hrow(&img.px[y0 * img.w..(y0 + 1) * img.w], &xs, &mut h0);
+                }
+                hrow(&img.px[(y0 + 1) * img.w..(y0 + 2) * img.w], &xs, &mut h1);
+                h_y = y0;
+            }
             let line = &mut self.line(y)[r.x0 as usize..r.x1 as usize];
             for k in 0..n {
-                let cv = if mask.is_some() { row[k] as u32 } else { 255 };
+                let cv = if full_row { 255 } else { row[k] as u32 };
                 if cv == 0 {
                     continue;
                 }
-                let fx = ((r.x0 + k as i32 - dst.x0) as i64 * sx + sx / 2 - 32768).max(0);
-                let x0 = ((fx >> 16) as usize).min(img.w - 2);
-                let wx = ((fx >> 8) & 255) as u32;
-                let top = mix(l0[x0], l0[x0 + 1], wx);
-                let bot = mix(l1[x0], l1[x0 + 1], wx);
-                let c = mix(top, bot, wy);
+                let c = mix(h0[k], h1[k], wy);
                 line[k] = over(line[k], scale(c, cv * alpha / 255));
             }
         }
@@ -772,9 +817,33 @@ impl Canvas {
             let (dt, db) = (y - sh.r.y0, sh.r.y1 - 1 - y);
             let sy = (y + lens(dt) - lens(db)).clamp(sy_min, sy_max);
             let rim_y = rim(dt) * 36 + rim(db) * 14; // /324*255 scaled later
+            // Interior fast path (static backdrop only): away from every edge
+            // (no lensing, no rim) and outside the sheen disc a pixel is just
+            // tinted backdrop.
+            let (fk0, fk1) = match bd {
+                Backdrop::Full(_) if dt >= BAND && db >= BAND => {
+                    let mut lo = sh.r.x0 + BAND;
+                    let q = 1.0 - dy2 * inv_srad2;
+                    if q > 0.0 {
+                        lo = lo.max(sx0 as i32 + (sqrtf(q) * srad) as i32 + 1);
+                    }
+                    let hi = sh.r.x1 - BAND;
+                    ((lo - r.x0).clamp(0, n as i32) as usize, (hi - r.x0).clamp(0, n as i32) as usize)
+                }
+                _ => (0, 0),
+            };
+            let src_row = match bd {
+                Backdrop::Full(src) => &src[y as usize * self.w..(y as usize + 1) * self.w],
+                _ => &[][..],
+            };
             for k in 0..n {
                 let cv = row[k] as u32;
                 if cv == 0 {
+                    continue;
+                }
+                if k >= fk0 && k < fk1 && cv == 255 {
+                    let x = (r.x0 + k as i32) as usize;
+                    line[x] = scale(src_row[x], keep) + tint;
                     continue;
                 }
                 let x = r.x0 + k as i32;

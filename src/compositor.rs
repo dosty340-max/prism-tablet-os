@@ -49,6 +49,8 @@ pub struct Stats {
     pub frame_ms: f32,
     pub frames: u64,
     pub last_area: i64,
+    pub draw_us: u64,
+    pub present_us: u64,
 }
 
 pub struct Compositor {
@@ -67,7 +69,7 @@ impl Compositor {
     pub fn new(gpu: Gpu) -> Compositor {
         let mut back = vec![0u32; W * H];
         let canvas = Canvas::new(back.as_mut_ptr(), W, H);
-        Compositor { gpu, back, canvas, prev_live: Vec::new(), brightness: 1.0, stats: Stats { fps: 0.0, frame_ms: 0.0, frames: 0, last_area: 0 }, win_t: arch::now_s(), win_frames: 0, win_ms: 0.0 }
+        Compositor { gpu, back, canvas, prev_live: Vec::new(), brightness: 1.0, stats: Stats { fps: 0.0, frame_ms: 0.0, frames: 0, last_area: 0, draw_us: 0, present_us: 0 }, win_t: arch::now_s(), win_frames: 0, win_ms: 0.0 }
     }
 
     pub fn pending(&self) -> bool {
@@ -96,7 +98,10 @@ impl Compositor {
         self.canvas.copy_from(&WALL.get().sharp, d);
         draw(&mut self.canvas);
         self.prev_live = core::mem::take(&mut self.canvas.live);
+        let t1 = arch::uptime_us();
         self.present(d);
+        self.stats.draw_us += t1 - t0;
+        self.stats.present_us += arch::uptime_us() - t1;
         let ms = (arch::uptime_us() - t0) as f32 / 1000.0;
         self.stats.frames += 1;
         self.stats.last_area = d.area();

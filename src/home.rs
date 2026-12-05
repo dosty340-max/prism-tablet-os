@@ -189,8 +189,10 @@ fn clock_widget(c: &mut Canvas, r: Rect) {
 
 pub fn month_grid(c: &mut Canvas, r: Rect, y: i32, m: u32, today: Option<u32>, col: u32, col2: u32, cell_h: f32) {
     let cw = r.w / 7.0;
+    // type scales with the cell (widget 11.5 pt … full-screen app ~19 pt)
+    let fs = (cell_h * 0.24).clamp(11.5, 19.0);
     for (i, d) in ["S", "M", "T", "W", "T", "F", "S"].iter().enumerate() {
-        text::draw_in(c, Rect::new(r.x + i as f32 * cw, r.y, cw, 14.0), d, st(F::Semibold, 10.5, 0.02), col2, Align::Center);
+        text::draw_in(c, Rect::new(r.x + i as f32 * cw, r.y, cw, 14.0), d, st(F::Semibold, (fs * 0.85).max(10.5), 0.02), col2, Align::Center);
     }
     let first = time::first_wday(y, m);
     let n = time::days_in_month(y, m);
@@ -199,11 +201,11 @@ pub fn month_grid(c: &mut Canvas, r: Rect, y: i32, m: u32, today: Option<u32>, c
         let cell = Rect::new(r.x + (idx % 7) as f32 * cw, r.y + 16.0 + (idx / 7) as f32 * cell_h, cw, cell_h);
         let s = format!("{}", day);
         if Some(day) == today {
-            let rr = (cell_h * 0.46).min(cw * 0.46);
+            let rr = (cell_h * 0.46).min(cw * 0.46).min(fs * 1.25);
             c.fill_circle(cell.cx(), cell.cy(), rr, accent());
-            text::draw_in(c, cell, &s, st(F::Bold, 11.5, 0.0), 0xffff_ffff, Align::Center);
+            text::draw_in(c, cell, &s, st(F::Bold, fs, 0.0), 0xffff_ffff, Align::Center);
         } else {
-            text::draw_in(c, cell, &s, st(F::Medium, 11.5, 0.0), col, Align::Center);
+            text::draw_in(c, cell, &s, st(F::Medium, fs, 0.0), col, Align::Center);
         }
     }
 }

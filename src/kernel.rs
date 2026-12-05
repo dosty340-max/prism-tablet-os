@@ -76,7 +76,11 @@ fn run(comp: &mut Compositor, router: &mut Router) -> ! {
     let mut was_idle = false;
     let mut idle_us = 0u64;
     let mut win_start = arch::uptime_us();
+    // per busy period: (start us, frames, worst frame us) — logged at idle
+    let mut burst = (0u64, 0u32, 0u64);
+    let mut tick_us = 0u64;
     loop {
+        let f0 = arch::uptime_us();
         evs.clear();
         crate::sched::run(crate::sched::KERNEL, || router.poll(&mut evs));
         let now = arch::now_s();
@@ -88,7 +92,9 @@ fn run(comp: &mut Compositor, router: &mut Router) -> ! {
             }
             shell.event(e, router.ctrl);
         }
+        let tk = arch::uptime_us();
         let animating = shell.tick(dt, router.pos());
+        tick_us += arch::uptime_us() - tk;
         let rendered = comp.pending();
         crate::sched::run(crate::sched::COMPOSITOR, || comp.frame(|c| shell.draw(c)));
         comp.brightness = shell.brightness();
@@ -105,8 +111,24 @@ fn run(comp: &mut Compositor, router: &mut Router) -> ! {
             shell.on_stats(busy.clamp(0.0, 1.0), comp.stats.fps, comp.stats.frame_ms);
         }
         let idle = !animating && !rendered && !comp.pending();
+        if !idle {
+            if was_idle || burst.1 == 0 {
+                burst = (f0, 0, 0);
+                tick_us = 0;
+                comp.stats.draw_us = 0;
+                comp.stats.present_us = 0;
+            }
+            burst.1 += 1;
+            burst.2 = burst.2.max(arch::uptime_us() - f0);
+        }
         if idle && !was_idle {
-            log!("ui: idle (frames={})", comp.stats.frames);
+            let span = (arch::uptime_us() - burst.0) as f32 / 1e6;
+            let n = burst.1.max(1) as f32 * 1000.0;
+            log!("ui: idle (frames={}) burst {} frames {:.0} fps, worst {:.1} ms (avg draw {:.1} present {:.1} tick {:.1})", comp.stats.frames, burst.1, burst.1 as f32 / span.max(0.001), burst.2 as f32 / 1000.0, comp.stats.draw_us as f32 / n, comp.stats.present_us as f32 / n, tick_us as f32 / n);
+            tick_us = 0;
+            comp.stats.draw_us = 0;
+            comp.stats.present_us = 0;
+            burst.1 = 0;
         }
         was_idle = idle;
         // pace to 60 Hz; sleep in WFI (timer IRQ wakes us every 1 ms)

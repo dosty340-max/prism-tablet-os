@@ -151,7 +151,7 @@ impl Calculator {
     }
     fn pad(r: Rect) -> Rect {
         let b = body(r);
-        let w = (b.w - 48.0).min(b.h * 0.72).min(520.0);
+        let w = (b.w - 48.0).min(b.h * 0.58).min(440.0);
         Rect::new(b.cx() - w / 2.0, b.bottom() - w * 1.25 - 24.0, w, w * 1.25)
     }
 }

@@ -19,7 +19,7 @@ pub struct Terminal {
 }
 
 const SIZE: f32 = 14.0;
-const CW: f32 = SIZE * 0.62;
+const CW: f32 = SIZE * 0.66;
 const LH: f32 = SIZE * 1.45;
 
 impl Terminal {
@@ -191,7 +191,10 @@ impl App for Terminal {
             for (k, ch) in l.chars().enumerate() {
                 let col = if k < plen { 0xff5a_f28a } else { 0xffe6_e6ea };
                 let mut buf = [0u8; 4];
-                text::draw(c, x + 0.5, y, ch.encode_utf8(&mut buf), sty, col);
+                let s = ch.encode_utf8(&mut buf);
+                // Inter is proportional: centre each glyph in its fixed cell
+                let gx = x + ((CW - text::measure(s, sty)) / 2.0).max(0.0);
+                text::draw(c, libm::roundf(gx * 2.0) / 2.0, y, s, sty, col);
                 x += CW;
             }
             last = (x, y);

@@ -110,6 +110,10 @@ pub struct Shell {
     seen_wall: (usize, bool),
     seen_bright: f32,
     seen_fps: bool,
+    /// Base layer (home or apps) cached while only an overlay/zoom animates.
+    base_cache: Vec<u32>,
+    base_valid: bool,
+    cc_dimmed: bool,
     seen_stats: u64,
 }
 
@@ -176,6 +180,9 @@ impl Shell {
             seen_wall: (0, true),
             seen_bright: 1.0,
             seen_fps: false,
+            base_cache: Vec::new(),
+            base_valid: false,
+            cc_dimmed: false,
             seen_stats: 0,
         };
         s.make_thumbs();
@@ -1002,6 +1009,13 @@ impl Shell {
         let mut busy = false;
         if self.phase == Phase::Boot {
             self.boot_t += dt;
+            // pre-render icons (grid, dock, small) while the logo shows:
+            // ~5 ms each, so a few per frame keeps the boot animation smooth
+            let n = apps::ALL.len();
+            let k = ((self.boot_t / 2.0) * (3 * n) as f32) as usize;
+            for i in 0..k.min(3 * n) {
+                crate::icons::get(apps::ALL[i % n], [128, 116, 56][i / n]);
+            }
             if self.boot_t > 2.4 {
                 self.phase = Phase::Lock;
                 log!("shell: boot animation done → lock screen");
@@ -1221,7 +1235,36 @@ impl Shell {
         // ---------------- base layer
         let unlocking = if self.phase == Phase::Lock { (self.lock.v / 800.0).clamp(0.0, 1.0) } else { 1.0 };
         let in_switcher = self.sw.v > 0.001 || self.sw.target > 0.5;
-        if self.fg != Fg::Home && self.zoom.is_none() && self.drag_snap.is_none() {
+        // While only an overlay (CC, NC) or the open/close zoom moves, the base
+        // layer is static: draw it once, then restore it from a snapshot.
+        let overlay_anim = self.cc.moving() || self.nc.moving() || self.zoom.is_some();
+        let base_static = self.phase == Phase::Home && !in_switcher && self.drag_snap.is_none() && !self.press.moving() && !self.page.moving() && self.dock_scale.iter().all(|s| !s.moving());
+        let use_cache = overlay_anim && base_static;
+        if !use_cache && self.base_valid {
+            self.base_valid = false;
+            damage_all();
+        }
+        // the notification sheet is opaque above its rounded bottom edge:
+        // don't draw anything there
+        let saved_clip = c.clip;
+        if self.nc.v > 0.001 {
+            let covered = ((self.nc.v.clamp(0.0, 1.0) - 1.0) * 800.0 + 800.0 - 40.0) * 2.0;
+            let mut cl = c.clip;
+            cl.y0 = cl.y0.max(covered as i32);
+            if cl.y0 >= cl.y1 {
+                cl = IRect::EMPTY;
+            }
+            c.set_clip(cl);
+        }
+        let cc_dim = if self.cc.v > 0.001 { 0.30 * self.cc.v.clamp(0.0, 1.0) } else { 0.0 };
+        if use_cache && self.base_valid {
+            if cc_dim > 0.0 {
+                c.copy_from_dimmed(&self.base_cache, c.clip, ((1.0 - cc_dim) * 255.0) as u32);
+                self.cc_dimmed = true;
+            } else {
+                c.copy_from(&self.base_cache, c.clip);
+            }
+        } else if self.fg != Fg::Home && self.zoom.is_none() && self.drag_snap.is_none() {
             let fg = self.fg;
             self.draw_apps(c, fg);
         } else if !in_switcher {
@@ -1234,6 +1277,15 @@ impl Shell {
                 self.draw_home(c, 0.0);
             }
         }
+        if use_cache && !self.base_valid {
+            if c.clip == c.full() && saved_clip == c.full() {
+                c.snapshot(&mut self.base_cache);
+                self.base_valid = true;
+            } else {
+                damage_all();
+            }
+        }
+        c.set_clip(saved_clip);
         if let Some(img) = &self.drag_snap {
             let r = self.drag_card();
             let rad = 24.0 + 10.0 * self.drag_p;
@@ -1288,7 +1340,7 @@ impl Shell {
         }
         if theme::t().fps {
             let s = data::d();
-            let r = Rect::new(540.0, 28.0, 200.0, 28.0);
+            let r = Rect::new(16.0, 756.0, 200.0, 28.0);
             c.glass_live(r, 14.0, GlassKind::Thick, true, false);
             let txt = format!("{:.0} fps · {:.1} ms · CPU {:.0}%", s.sys.fps, s.sys.frame_ms, s.sys.cpu * 100.0);
             text::draw_in(c, r, &txt, st(F::Semibold, 12.0, 0.0), 0xffff_ffff, Align::Center);
@@ -1344,7 +1396,9 @@ impl Shell {
 
     fn draw_cc(&mut self, c: &mut Canvas) {
         let v = self.cc.v.clamp(0.0, 1.2);
-        c.fill_irect(c.clip, rgba(0, 0, 0, 0.30 * v.min(1.0)));
+        if !core::mem::take(&mut self.cc_dimmed) {
+            c.fill_irect(c.clip, rgba(0, 0, 0, 0.30 * v.min(1.0)));
+        }
         let dy = -(1.0 - v) * 560.0;
         if v < 0.02 {
             return;
@@ -1386,7 +1440,7 @@ impl Shell {
                 break;
             }
             let n = &data::d().notifs[i];
-            home::notif_card(c, r, n, true);
+            home::notif_card(c, r, n, false); // sheet is static glass over the wallpaper: no live blur needed
         }
         home::home_indicator(c, 0xffff_ffff, dy);
     }
