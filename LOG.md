@@ -25,3 +25,29 @@ Timestamps are local time (CET).
 - **10:41** Bug: `anim::selftest` panicked — my assertion expected rubber(10000, 100) within 1 of 100, but the curve is 98.2 there (asymptotic). The test was wrong, not the curve; relaxed to < 2 and added a "compresses" check. The panic message on serial made it a 1-minute fix.
 - **10:43** Review of first glass shot: material looked flat/dark in dark mode; light wallpaper was near-white with muddy dark ribbon shading and unreadable white labels.
   Fixes: edge lensing (backdrop sampled from inside within 15 pt of the edge) + directional rim light; light wallpaper re-tuned to periwinkle/lilac with no dark shading. Re-shot: live glass now visibly refracts the green card at its edge, rim reads as a lit edge, labels readable. DESIGN.md updated to match.
+- **10:41** M4 committed.
+- **10:45–11:00** M5–M7 written: `shell.rs` (boot logo → lock → home state machine, gesture recogniser, zoom open/close from the icon, in-app dock, drag-to-split, switcher, CC, NC, banners), `home.rs` (status bar, widgets, 6×4 grid, dock with magnification and recents, lock screen, CC tiles), `ui.rs` (glass title bar, buttons, toggles, segmented controls, rows, sliders), `sched.rs` (cooperative per-task CPU accounting, nested time subtracted), `data.rs` (notes, reminders, notifications, a flat in-memory file system, system history) and 13 apps. M5/M6/M7 share `shell.rs` and were brought up together, so they landed as one commit rather than three.
+- **11:01** First compile of the shell and apps: three errors. `f64::fract` and `f32::ceil` aren't available in `no_std` (switched to `libm::trunc`/`ceilf`), and a borrow conflict in the Terminal (`self.cwd` captured by a closure while `self.out` mutated).
+- **11:03** First full UI tour (`tools/scenarios.py`, 30 steps). **Kernel panic** on the notification swipe-to-dismiss: `index out of bounds … 18446744073709546520` in the glass shader. The swiped card's rect went off the left edge, and glass clamps its lensed sample position to the *shape* bounds, not the screen, so it read pixel −5096. Fix: clamp sample bounds to the screen too. The panic handler printed file:line on serial, so this took one look.
+- **11:05** All 30 screens render. M5–M7 committed.
+- **11:06** Screenshot review:
+  - Calculator display hidden under the title bar (keypad sized from the full body height). Fix: keypad capped at 58 % of the body height.
+  - The FPS overlay (top centre) covered every app's title. Fix: moved to the bottom-left corner.
+- **11:07** Performance. Added per-burst frame stats to the `ui: idle` log line (frames, effective fps, worst frame, avg draw/present). The worst frames were 500–800 ms, and every one sat right after a screenshot. Cause: QMP `screendump` encodes the PNG on QEMU's main loop, and the guest's next virtio-gpu flush blocks on it. This is a harness artifact, not the OS. Added `tools/shots.py perf`, which animates without screenshots in between.
+- **11:12** Clean numbers: paging 57–59 fps, but Control Center 30, Notification Center 25, app open 27–29. Present is ~1 ms; drawing is the cost (~30 ms per frame).
+- **11:14–11:30** Optimisation, in order of payoff:
+  1. Base-layer cache: while only an overlay or the open/close zoom moves, the home or app layer underneath is drawn once, snapshotted, then restored with memcpy.
+  2. Icons pre-rendered during the boot logo (≈5 ms each × 39 sizes; first unlock was hitching 160 ms).
+  3. `Shape::row` coverage: per-pixel branching replaced with span fills, with only corner bands touching the table.
+  4. Glass interior fast path: away from edges and the sheen disc a pixel is just `backdrop·keep + tint`.
+  5. Notification cards on the NC sheet use the static glass backdrop instead of a live blur.
+  6. Base layer not drawn under the opaque NC sheet; Control Center's dim fused into the cached-base copy.
+  7. Bilinear blit (app zoom) reuses horizontally interpolated source rows, so at 2× upscale each row is computed once for two output rows.
+  8. LTO + codegen-units = 1 (no measurable change, kept).
+
+  Result: CC 50, NC 54–57, app open 49–50, app close 50–52, paging 58–60, switcher 55–57 fps.
+- **11:30** Review fixes:
+  - Terminal glyphs looked ragged ("pri sm", "MM" overlapping): Inter is proportional, so each glyph is now centred in a wider fixed cell.
+  - Calendar app day numbers were 11.5 pt in 80 pt cells: month grid type now scales with the cell, and the "today" disc is capped to the number size.
+- **11:33** M8 committed.
+- **11:35** Tour extended with split-divider snap (1/3) and switcher flick-to-close. Wrote README.md (build, QEMU, UTM import) and RESULT.md.

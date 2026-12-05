@@ -89,9 +89,14 @@ def run(vm, only):
     shot("31_in_app_dock")
     vm.drag(388 + 72 * 5, 746, 1150, 400, dur=0.5); vm.idle()
     shot("32_split_view")
+    vm.drag(640, 400, 420, 400, dur=0.3); vm.idle()            # divider -> snaps to 1/3
+    shot("32b_split_33_66")
+    vm.drag(427, 400, 640, 400, dur=0.3); vm.idle()
     # app switcher: swipe up and hold
     vm.drag(640, 795, 640, 560, dur=0.25, hold_end=0.5); vm.idle()
     shot("33_switcher")
+    vm.drag(640, 420, 640, 120, dur=0.12); vm.idle()           # flick the centre card up
+    shot("33b_switcher_card_closed")
     esc(); esc()
     vm.key("f2"); vm.idle()
     shot("34_home_fps")
