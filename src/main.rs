@@ -15,6 +15,12 @@ mod virtio;
 mod gfx;
 mod wallpaper;
 mod kernel;
+mod global;
+mod text;
+mod time;
+mod input;
+mod compositor;
+mod shell;
 
 use core::ffi::c_void;
 use core::ptr::null;
