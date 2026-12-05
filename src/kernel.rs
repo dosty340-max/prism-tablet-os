@@ -25,6 +25,8 @@ fn selftest() {
     }
     assert!(mem::stats().heap_used == before, "heap accounting");
     time::selftest();
+    crate::data::selftest();
+    crate::apps::calc::selftest();
     // timer interrupts must be arriving
     let t0 = arch::TICKS.load(core::sync::atomic::Ordering::Relaxed);
     let c0 = arch::cnt();
@@ -56,6 +58,8 @@ pub extern "C" fn kmain() -> ! {
         }
         text::init();
         crate::anim::selftest();
+        crate::sched::init();
+        crate::data::init();
         let mut comp = Compositor::new(gpu);
         compositor::set_wallpaper(0, true);
         let mut router = Router::new(inputs);
@@ -74,7 +78,7 @@ fn run(comp: &mut Compositor, router: &mut Router) -> ! {
     let mut win_start = arch::uptime_us();
     loop {
         evs.clear();
-        router.poll(&mut evs);
+        crate::sched::run(crate::sched::KERNEL, || router.poll(&mut evs));
         let now = arch::now_s();
         let dt = ((now - last) as f32).min(0.05);
         last = now;
@@ -86,12 +90,14 @@ fn run(comp: &mut Compositor, router: &mut Router) -> ! {
         }
         let animating = shell.tick(dt, router.pos());
         let rendered = comp.pending();
-        comp.frame(|c| shell.draw(c));
+        crate::sched::run(crate::sched::COMPOSITOR, || comp.frame(|c| shell.draw(c)));
         comp.brightness = shell.brightness();
         if comp.tick_stats() {
             let busy = {
                 let span = (arch::uptime_us() - win_start).max(1);
                 let b = 1.0 - idle_us as f32 / span as f32;
+                crate::sched::account(crate::sched::IDLE, idle_us);
+                crate::sched::window(span);
                 win_start = arch::uptime_us();
                 idle_us = 0;
                 b

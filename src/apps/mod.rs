@@ -80,3 +80,65 @@ pub trait App {
         false
     }
 }
+
+pub mod calc;
+pub mod clock;
+pub mod files;
+pub mod monitor;
+pub mod notes;
+pub mod photos;
+pub mod settings;
+pub mod sketch;
+pub mod terminal;
+
+use alloc::boxed::Box;
+
+pub fn make(id: AppId) -> Box<dyn App> {
+    match id {
+        AppId::Settings => Box::new(settings::Settings::new()),
+        AppId::Notes => Box::new(notes::Notes::new()),
+        AppId::Reminders => Box::new(notes::Reminders::new()),
+        AppId::Tips => Box::new(notes::Tips),
+        AppId::Sketch => Box::new(sketch::Sketch::new()),
+        AppId::Photos => Box::new(photos::Photos::new()),
+        AppId::Files => Box::new(files::Files::new()),
+        AppId::Calculator => Box::new(calc::Calculator::new()),
+        AppId::Converter => Box::new(calc::Converter::new()),
+        AppId::Clock => Box::new(clock::Clock::new()),
+        AppId::Calendar => Box::new(clock::Calendar::new()),
+        AppId::Monitor => Box::new(monitor::Monitor::new()),
+        AppId::Terminal => Box::new(terminal::Terminal::new()),
+    }
+}
+
+/// Content area under the glass title bar.
+pub fn body(r: Rect) -> Rect {
+    Rect::new(r.x, r.y + crate::ui::BAR_H, r.w, r.h - crate::ui::BAR_H)
+}
+
+pub fn pos(e: &Ev) -> Option<(f32, f32)> {
+    match *e {
+        Ev::Down(x, y) | Ev::Move(x, y) | Ev::Up(x, y) => Some((x, y)),
+        _ => None,
+    }
+}
+
+/// Double-tap detector shared by apps.
+pub struct Taps {
+    last: f64,
+    lx: f32,
+    ly: f32,
+}
+impl Taps {
+    pub const fn new() -> Taps {
+        Taps { last: -1.0, lx: 0.0, ly: 0.0 }
+    }
+    pub fn double(&mut self, x: f32, y: f32) -> bool {
+        let now = crate::arch::now_s();
+        let d = now - self.last < 0.35 && (x - self.lx).abs() < 30.0 && (y - self.ly).abs() < 30.0;
+        self.last = if d { -1.0 } else { now };
+        self.lx = x;
+        self.ly = y;
+        d
+    }
+}

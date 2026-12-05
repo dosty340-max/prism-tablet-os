@@ -763,7 +763,7 @@ impl Canvas {
         const BAND: i32 = 30;
         let lens = |d: i32| -> i32 { if d >= BAND { 0 } else { let t = (BAND - d) as i32; t * t * 16 / (BAND * BAND) } };
         let rim = |d: i32| -> u32 { if d >= 18 { 0 } else { let t = (18 - d) as u32; t * t } }; // 0..324
-        let (sx_min, sx_max, sy_min, sy_max) = (sh.r.x0, sh.r.x1 - 1, sh.r.y0, sh.r.y1 - 1);
+        let (sx_min, sx_max, sy_min, sy_max) = (sh.r.x0.max(0), (sh.r.x1 - 1).min(self.w as i32 - 1), sh.r.y0.max(0), (sh.r.y1 - 1).min(self.h as i32 - 1));
         for y in r.y0..r.y1 {
             sh.row(y, r.x0, r.x1, &mut row[..n]);
             let line = unsafe { core::slice::from_raw_parts_mut(self.buf.add(y as usize * self.w), self.w) };

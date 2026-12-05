@@ -25,6 +25,10 @@ mod anim;
 mod theme;
 mod icons;
 mod apps;
+mod ui;
+mod home;
+mod data;
+mod sched;
 
 use core::ffi::c_void;
 use core::ptr::null;
