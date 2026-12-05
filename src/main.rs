@@ -21,6 +21,10 @@ mod time;
 mod input;
 mod compositor;
 mod shell;
+mod anim;
+mod theme;
+mod icons;
+mod apps;
 
 use core::ffi::c_void;
 use core::ptr::null;

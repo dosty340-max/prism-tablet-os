@@ -93,11 +93,11 @@ pub fn generate(k: usize, dark: bool, w: usize, h: usize) -> Vec<u32> {
     let (mut base_top, mut base_bot, mut glow) = (kd.base_top, kd.base_bot, kd.glow);
     let mut stops = kd.stops;
     if !dark {
-        base_top = hex(0xc9d4ff);
-        base_bot = hex(0xf3e8ff);
-        glow = hex(0xffffff);
+        base_top = lerp3(hex(0x8fa4f5), base_top, 0.15);
+        base_bot = lerp3(hex(0xc4b0f7), base_bot, 0.10);
+        glow = hex(0xeae4ff);
         for s in stops.iter_mut() {
-            *s = lerp3(*s, [1.0, 1.0, 1.0], 0.25);
+            *s = lerp3(*s, [1.0, 1.0, 1.0], 0.18);
         }
     }
     let aspect = h as f32 / w as f32;
@@ -135,12 +135,13 @@ pub fn generate(k: usize, dark: bool, w: usize, h: usize) -> Vec<u32> {
                 c = [c[0] + rc[0] * bloom * 0.6, c[1] + rc[1] * bloom * 0.6, c[2] + rc[2] * bloom * 0.6];
                 let a = ex(d2 * 1.6) * r.opacity;
                 let dd = d + 0.38;
-                let shade = 0.50 + 0.55 * ex(dd * dd * 5.0) + 0.25 * ex(d2 * 30.0);
+                let lo = if dark { 0.50 } else { 0.86 };
+                let shade = lo + (1.05 - lo) * ex(dd * dd * 5.0) + 0.25 * ex(d2 * 30.0);
                 let rcol = [rc[0] * shade, rc[1] * shade, rc[2] * shade];
                 c = lerp3(c, rcol, a);
             }
             if !dark {
-                c = lerp3(c, [1.0, 1.0, 1.0], 0.12);
+                c = lerp3(c, [1.0, 1.0, 1.0], 0.05);
             }
             seed ^= seed << 13;
             seed ^= seed >> 17;

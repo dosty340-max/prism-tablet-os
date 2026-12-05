@@ -5,11 +5,10 @@ def run(vm, only):
     def shot(n):
         if not only or any(n.startswith(o) for o in only):
             vm.shot(n); shots.append(n)
-    vm.move(400, 300); vm.idle()
-    shot("m3_pointer")
-    vm.move(700, 500); vm.btn(True); vm.idle()
-    shot("m3_pointer_down")
-    vm.btn(False)
-    vm.type("hi")
-    vm.idle()
+    vm.move(1200, 300); vm.idle()
+    shot("m4_glass")
+    vm.tap(1200, 300); vm.idle()
+    shot("m4_glass_moved")
+    vm.type("d"); vm.idle()
+    shot("m4_glass_light")
     return shots

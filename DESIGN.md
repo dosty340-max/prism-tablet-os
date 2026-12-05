@@ -16,11 +16,15 @@ something comes from here (`src/theme.rs` mirrors these tokens 1:1).
 
 Applied in exactly this order, per pixel, inside the squircle shape:
 
-1. **Blurred backdrop** — Gaussian, radius 30 pt (σ ≈ 15 pt = 30 px).
+1. **Blurred backdrop** — Gaussian, radius 30 pt (σ ≈ 15 pt = 30 px). Within 15 pt of an
+   edge the backdrop is sampled from further inside (quadratic falloff, up to 8 pt), so content
+   bends and magnifies toward the rim — the "liquid" lensing.
 2. **Saturation** × 1.4 (Rec.709 luma pivot).
 3. **Tint** — light: white 16 % · dark: black 28 %.
 4. **Inner highlight** — 1 px band on the top edge, white 45 % → 0 % fading along the
-   curve down to the corner tangent.
+   curve down to the corner tangent. Plus a directional **rim light** over the outer 9 pt:
+   top 14 %, left 10 %, bottom 5.5 %, right 4 % (quadratic falloff) — key light top-left,
+   weaker bounce bottom-right.
 5. **Outer hairline** — 0.5 pt (1 px). light: white 38 %, dark: white 16 %.
 6. **Shadow** — y 12 pt, blur 40 pt (σ 20 pt), black 25 %, drawn only outside the shape.
 7. **Specular sheen** — radial white 10 % at the top-left corner, falloff to 0 at
@@ -39,8 +43,10 @@ tiles and notification cards so text stays legible), `Glass::Clear` (tint ×0.5,
 
 ## Shapes
 
-Continuous "squircle" corners: each corner is the superellipse |u|⁵ + |v|⁵ = 1 spanning
-1.28 × the nominal radius, so the curvature starts earlier and has no visible kink.
+Continuous "squircle" corners: each corner is the superellipse |u|⁴ + |v|⁴ = 1 spanning
+1.7 × the nominal radius (diagonal inset 0.27 r, close to a circular r), so the curvature
+starts earlier and has no visible kink. Coverage masks are supersampled 4×4 (8×8 below
+20 pt) and cached per size; tiny-skia paths use the same curve.
 
 | Element | Radius |
 |---|---|
@@ -73,8 +79,9 @@ Text on the wallpaper is always white with a soft shadow (y 1 pt, blur 3 pt, bla
 
 Generated at 2560 × 1600 at boot. Deep-blue base (#070B2E → #140A3C), three flowing ribbons
 built from summed sines; each ribbon is a horizontal gradient purple #7B3FE4 → magenta
-#E0399B → orange #FF8A3D with soft glow edges and a thin bright core. Light variant: pale
-periwinkle base (#C9D4FF → #F3E8FF), same ribbons at 70 % saturation and +25 % lightness.
+#E0399B → orange #FF8A3D with soft glow edges and a thin bright core. Light variant:
+periwinkle → lilac base (#8FA4F5 → #C4B0F7), ribbons 18 % toward white with no dark
+shading (a near-white light wallpaper made white labels unreadable — mid-tone keeps them legible).
 Three wallpapers ("Flow", "Aurora", "Ember") share the generator with different parameters.
 Blue-noise-ish dithering (±0.5 LSB hash noise) prevents banding.
 

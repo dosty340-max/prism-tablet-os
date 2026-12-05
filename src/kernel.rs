@@ -55,6 +55,7 @@ pub extern "C" fn kmain() -> ! {
             log!("WARNING: no virtio-input devices (add -device virtio-tablet-pci -device virtio-keyboard-pci)");
         }
         text::init();
+        crate::anim::selftest();
         let mut comp = Compositor::new(gpu);
         compositor::set_wallpaper(0, true);
         let mut router = Router::new(inputs);

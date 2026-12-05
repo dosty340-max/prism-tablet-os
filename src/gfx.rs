@@ -757,59 +757,53 @@ impl Canvas {
         let sy0 = sh.r.y0 as f32;
         let srad = 0.6 * (sh.r.w().min(sh.r.h()) as f32);
         let inv_srad2 = 1.0 / (srad * srad);
+        // edge lensing: within BAND px of an edge the backdrop is sampled from
+        // further inside (content bends/magnifies toward the rim), plus a
+        // directional rim light (key light top-left, weaker bounce bottom-right).
+        const BAND: i32 = 30;
+        let lens = |d: i32| -> i32 { if d >= BAND { 0 } else { let t = (BAND - d) as i32; t * t * 16 / (BAND * BAND) } };
+        let rim = |d: i32| -> u32 { if d >= 18 { 0 } else { let t = (18 - d) as u32; t * t } }; // 0..324
+        let (sx_min, sx_max, sy_min, sy_max) = (sh.r.x0, sh.r.x1 - 1, sh.r.y0, sh.r.y1 - 1);
         for y in r.y0..r.y1 {
             sh.row(y, r.x0, r.x1, &mut row[..n]);
             let line = unsafe { core::slice::from_raw_parts_mut(self.buf.add(y as usize * self.w), self.w) };
             let dy = y as f32 - sy0;
             let dy2 = dy * dy;
-            match bd {
-                Backdrop::Full(src) => {
-                    let sl = &src[y as usize * self.w..];
-                    for k in 0..n {
-                        let cv = row[k] as u32;
-                        if cv == 0 {
-                            continue;
-                        }
-                        let x = r.x0 as usize + k;
-                        let mut g = scale(sl[x], keep) + tint;
-                        let dx = x as f32 - sx0;
-                        let d = (dx * dx + dy2) * inv_srad2;
-                        if d < 1.0 {
-                            let a = (1.0 - d) * (1.0 - d) * 0.10 * 255.0;
-                            g = over(g, scale(0xffff_ffff, a as u32));
-                        }
-                        line[x] = if cv == 255 { g } else { mix(line[x], g, cv) };
-                    }
+            let (dt, db) = (y - sh.r.y0, sh.r.y1 - 1 - y);
+            let sy = (y + lens(dt) - lens(db)).clamp(sy_min, sy_max);
+            let rim_y = rim(dt) * 36 + rim(db) * 14; // /324*255 scaled later
+            for k in 0..n {
+                let cv = row[k] as u32;
+                if cv == 0 {
+                    continue;
                 }
-                Backdrop::Small(img, ox, oy) => {
-                    let fy = ((y - oy) as f32 + 0.5) / 4.0 - 0.5;
-                    let fy = fy.clamp(0.0, (img.h - 1) as f32);
-                    let y0 = fy as usize;
-                    let y1 = (y0 + 1).min(img.h - 1);
-                    let wy = ((fy - y0 as f32) * 255.0) as u32;
-                    let l0 = &img.px[y0 * img.w..][..img.w];
-                    let l1 = &img.px[y1 * img.w..][..img.w];
-                    for k in 0..n {
-                        let cv = row[k] as u32;
-                        if cv == 0 {
-                            continue;
-                        }
-                        let x = r.x0 as usize + k;
-                        let fx = (((x as i32 - ox) as f32 + 0.5) / 4.0 - 0.5).clamp(0.0, (img.w - 1) as f32);
-                        let x0 = fx as usize;
-                        let x1 = (x0 + 1).min(img.w - 1);
-                        let wx = ((fx - x0 as f32) * 255.0) as u32;
-                        let b = mix(mix(l0[x0], l0[x1], wx), mix(l1[x0], l1[x1], wx), wy);
-                        let mut g = scale(b | 0xff00_0000, keep) + tint;
-                        let dx = x as f32 - sx0;
-                        let d = (dx * dx + dy2) * inv_srad2;
-                        if d < 1.0 {
-                            let a = (1.0 - d) * (1.0 - d) * 0.10 * 255.0;
-                            g = over(g, scale(0xffff_ffff, a as u32));
-                        }
-                        line[x] = if cv == 255 { g } else { mix(line[x], g, cv) };
+                let x = r.x0 + k as i32;
+                let (dl, dr) = (x - sh.r.x0, sh.r.x1 - 1 - x);
+                let sx = (x + lens(dl) - lens(dr)).clamp(sx_min, sx_max);
+                let b = match bd {
+                    Backdrop::Full(src) => src[sy as usize * self.w + sx as usize],
+                    Backdrop::Small(img, ox, oy) => {
+                        let fx = (((sx - ox) as f32 + 0.5) / 4.0 - 0.5).clamp(0.0, (img.w - 1) as f32);
+                        let fy = (((sy - oy) as f32 + 0.5) / 4.0 - 0.5).clamp(0.0, (img.h - 1) as f32);
+                        let (x0, y0) = (fx as usize, fy as usize);
+                        let (x1, y1) = ((x0 + 1).min(img.w - 1), (y0 + 1).min(img.h - 1));
+                        let (wx, wy) = (((fx - x0 as f32) * 255.0) as u32, ((fy - y0 as f32) * 255.0) as u32);
+                        let p = &img.px;
+                        mix(mix(p[y0 * img.w + x0], p[y0 * img.w + x1], wx), mix(p[y1 * img.w + x0], p[y1 * img.w + x1], wx), wy) | 0xff00_0000
                     }
+                };
+                let mut g = scale(b, keep) + tint;
+                let dx = x as f32 - sx0;
+                let d = (dx * dx + dy2) * inv_srad2;
+                let mut light = rim_y + rim(dl) * 26 + rim(dr) * 10;
+                if d < 1.0 {
+                    light += ((1.0 - d) * (1.0 - d) * 0.10 * 255.0 * 324.0) as u32;
                 }
+                if light > 0 {
+                    let a = (light / 324).min(130);
+                    g = over(g, scale(0xffff_ffff, a));
+                }
+                line[x as usize] = if cv == 255 { g } else { mix(line[x as usize], g, cv) };
             }
         }
         self.row = row;
