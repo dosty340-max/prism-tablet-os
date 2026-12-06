@@ -1,5 +1,7 @@
 # Prism — a tablet OS from scratch
 
+> **Virtual machine only.** Prism currently targets QEMU’s ARM64 `virt` machine. The image is not a Samsung firmware package and must not be flashed to a physical tablet.
+
 A `no_std` Rust kernel for aarch64 that boots from UEFI on QEMU `virt`, then drives its
 own virtio-gpu, virtio-tablet and virtio-keyboard drivers. On top of that it renders a
 2560×1600 (@2×) "Liquid Glass" tablet UI entirely in software:
@@ -12,7 +14,7 @@ own virtio-gpu, virtio-tablet and virtio-keyboard drivers. On top of that it ren
 
 The only libraries used are `fontdue` (Inter text), `tiny-skia` (vector paths) and
 `libm`. The design spec is in [DESIGN.md](DESIGN.md), the build diary in
-[LOG.md](LOG.md), and the honest status in [RESULT.md](RESULT.md).
+[LOG.md](LOG.md), and current capabilities and limitations in [RESULT.md](RESULT.md).
 
 ![contact sheet](shots/sheet.png)
 
@@ -78,7 +80,7 @@ UTM 4.x, Apple silicon:
 6. **Network:** set it to "None".
 7. Boot. The kernel logs to UTM's serial console if you add a Serial device (Built-in Terminal).
 
-UTM is QEMU underneath, and the kernel discovers everything (ECAM, GIC, devices) from ACPI and PCI. The only hard requirements are GICv3, a virtio-gpu-pci display and a virtio tablet for the pointer. The UTM import path itself was **not** tested in this session (see RESULT.md).
+UTM is QEMU underneath, and the kernel discovers everything (ECAM, GIC, devices) from ACPI and PCI. The only hard requirements are GICv3, a virtio-gpu-pci display and a virtio tablet for the pointer. The UTM import path has not been verified yet; see [RESULT.md](RESULT.md) for the current status.
 
 ## Layout
 

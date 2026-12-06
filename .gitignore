@@ -3,3 +3,5 @@ dist/
 build/
 shots/*.ppm
 __pycache__/
+*.py[cod]
+.DS_Store
